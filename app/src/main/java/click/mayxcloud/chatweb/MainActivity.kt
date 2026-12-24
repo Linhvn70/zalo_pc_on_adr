@@ -5,6 +5,7 @@ import android.annotation.SuppressLint
 import android.app.DownloadManager
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.net.Uri
 import android.os.Bundle
 import android.os.Environment
@@ -15,9 +16,14 @@ import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import kotlin.math.roundToInt
 
 private const val HOME = "https://chat.zalo.me/"
+// Cỡ giao diện: nhỏ hơn số này thì chữ và nút nhỏ lại
+private const val UI_SCALE = 0.85f
 private const val DESKTOP_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) " +
     "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 private val INTERNAL = listOf("zalo.me", "zaloapp.com", "zadn.vn", "zdn.vn")
@@ -67,12 +73,44 @@ class MainActivity : ComponentActivity() {
         if (allowed.isEmpty()) request.deny() else request.grant(allowed.toTypedArray())
     }
 
+    private fun hideNavigationBar() {
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            hide(WindowInsetsCompat.Type.navigationBars())
+        }
+    }
+
+    private fun applyScale() {
+        val width = (resources.configuration.screenWidthDp / UI_SCALE).roundToInt()
+        web.evaluateJavascript(
+            """(function(){
+              var m = document.querySelector('meta[name=viewport]');
+              if (!m) { m = document.createElement('meta'); m.name = 'viewport';
+                        document.head.appendChild(m); }
+              m.content = 'width=$width';
+            })()""", null)
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) hideNavigationBar()
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        applyScale()
+        hideNavigationBar()
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         web = WebView(this)
         val root = FrameLayout(this).apply { addView(web) }
+        WindowCompat.setDecorFitsSystemWindows(window, false)
         setContentView(root)
+        hideNavigationBar()
         ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
             val i = insets.getInsets(
                 WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime())
@@ -96,6 +134,8 @@ class MainActivity : ComponentActivity() {
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, true)
 
         web.webViewClient = object : WebViewClient() {
+            override fun onPageFinished(v: WebView, url: String) = applyScale()
+
             override fun shouldOverrideUrlLoading(v: WebView, req: WebResourceRequest): Boolean {
                 if (isInternal(req.url)) return false
                 runCatching { startActivity(Intent(Intent.ACTION_VIEW, req.url)) }
